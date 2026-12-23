@@ -95,11 +95,11 @@ async function bootstrap() {
   // - Serves exact MIME types, supports relative asset paths & nested dirs, sets
   //   immutable caching for non-HTML assets, and enforces `sandbox` CSP so untrusted
   //   game JavaScript can never access VEXPLAY cookies, admin sessions, or localStorage.
-  app.get('/game-host/:gameId/versions/:versionId/*', async (req, res) => {
+  app.get(/^\/game-host\/([a-zA-Z0-9_-]+)\/versions\/([a-zA-Z0-9_-]+)\/(.*)$/, async (req, res) => {
     try {
-      const gameId = String(req.params.gameId || '');
-      const versionId = String(req.params.versionId || '');
-      const rawAssetPath = String((req.params as Record<string, string>)[0] || '');
+      const gameId = String(req.params[0] || '');
+      const versionId = String(req.params[1] || '');
+      const rawAssetPath = String(req.params[2] || '');
 
       if (!/^[a-zA-Z0-9_-]+$/.test(gameId) || !/^[a-zA-Z0-9_-]+$/.test(versionId)) {
         res.status(400).send('Invalid game or version identifier.');
@@ -169,8 +169,8 @@ async function bootstrap() {
   app.use('/api/admin/storage', adminStorageRouter);
   app.use('/api/admin', adminGamesRouter);
 
-  // Unknown API route 404
-  app.use('/api/*', (_req, res) => {
+  // Unknown API route 404 (Express 4 & 5 compatible)
+  app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
@@ -189,7 +189,7 @@ async function bootstrap() {
     const indexPath = path.resolve(distDir, 'index.html');
     const cachedTemplate = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf-8') : '';
 
-    app.get('*', async (req, res) => {
+    app.get(/.*/, async (req, res) => {
       if (!cachedTemplate) {
         res.status(500).send('Application build missing.');
         return;
