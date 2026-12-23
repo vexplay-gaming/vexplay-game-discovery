@@ -9,6 +9,7 @@ export type DistributionPermission =
 
 export type ProviderId =
   | 'gamearter'
+  | 'gamepix'
   | 'developer_submission'
   | 'vexplay_originals'
   | 'supabase_hosted';

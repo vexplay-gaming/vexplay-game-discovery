@@ -95,6 +95,8 @@ export const appConfig = {
     process.env.GAMEARTER_API_BASE_URL || 'https://www.gamearter.com/api/v1/catalog'
   ).replace(/\/+$/, ''),
   gameArterApiKey: (process.env.GAMEARTER_API_KEY || '').trim(),
+  gamePixFeedUrl: (process.env.GAMEPIX_FEED_URL || 'https://feeds.gamepix.com/v2/json').trim(),
+  gamePixSid: (process.env.GAMEPIX_SID || '1').trim(),
 
   // Authorized embed origin allowlist (includes remote game CDN origin + verified providers + same-origin /play/)
   allowedEmbedOrigins: parseList(process.env.ALLOWED_EMBED_ORIGINS, [
@@ -102,6 +104,7 @@ export const appConfig = {
     'https://www.gamearter.com',
     'https://gamearter.com',
     'https://cdn.gamearter.com',
+    'https://play.gamepix.com',
     'https://vexplay.org',
   ]),
 

@@ -145,6 +145,23 @@ export const SEED_PROVIDERS: ProviderConfigRecord[] = [
     permission_basis: 'Open publisher distribution API (iframe embed)',
   },
   {
+    provider: 'gamepix',
+    display_name: 'GamePix Catalog Feed',
+    is_enabled: true,
+    auto_approve: false,
+    sync_interval_minutes: 360,
+    last_synced_at: null,
+    last_status: 'idle',
+    last_error: null,
+    config: {
+      feedUrl: 'https://feeds.gamepix.com/v2/json',
+      pageSize: 24,
+    },
+    updated_at: nowIso(),
+    endpoint_summary: 'GET https://feeds.gamepix.com/v2/json',
+    permission_basis: 'Official publisher JSON feed (iframe embed)',
+  },
+  {
     provider: 'developer_submission',
     display_name: 'Independent Developers',
     is_enabled: true,

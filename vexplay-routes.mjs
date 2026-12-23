@@ -77,12 +77,15 @@ var init_config = __esm({
       // Providers
       gameArterBaseUrl: (process.env.GAMEARTER_API_BASE_URL || "https://www.gamearter.com/api/v1/catalog").replace(/\/+$/, ""),
       gameArterApiKey: (process.env.GAMEARTER_API_KEY || "").trim(),
+      gamePixFeedUrl: (process.env.GAMEPIX_FEED_URL || "https://feeds.gamepix.com/v2/json").trim(),
+      gamePixSid: (process.env.GAMEPIX_SID || "1").trim(),
       // Authorized embed origin allowlist (includes remote game CDN origin + verified providers + same-origin /play/)
       allowedEmbedOrigins: parseList(process.env.ALLOWED_EMBED_ORIGINS, [
         "https://games.vexplay.org",
         "https://www.gamearter.com",
         "https://gamearter.com",
         "https://cdn.gamearter.com",
+        "https://play.gamepix.com",
         "https://vexplay.org"
       ]),
       // Supabase Storage bucket for remote HTML5 games (server-side ONLY — never expose service role key)
@@ -786,6 +789,23 @@ var SEED_PROVIDERS = [
     updated_at: nowIso(),
     endpoint_summary: "GET https://www.gamearter.com/api/v1/catalog/games",
     permission_basis: "Open publisher distribution API (iframe embed)"
+  },
+  {
+    provider: "gamepix",
+    display_name: "GamePix Catalog Feed",
+    is_enabled: true,
+    auto_approve: false,
+    sync_interval_minutes: 360,
+    last_synced_at: null,
+    last_status: "idle",
+    last_error: null,
+    config: {
+      feedUrl: "https://feeds.gamepix.com/v2/json",
+      pageSize: 24
+    },
+    updated_at: nowIso(),
+    endpoint_summary: "GET https://feeds.gamepix.com/v2/json",
+    permission_basis: "Official publisher JSON feed (iframe embed)"
   },
   {
     provider: "developer_submission",
@@ -1969,16 +1989,46 @@ var SupabaseStore = class {
   }
   async listProviders() {
     const { data } = await this.client.from("provider_configs").select("*").order("provider");
-    const providers = data || [];
+    let providers = data || [];
+    if (!providers.some((p) => p.provider === "gamepix")) {
+      const gamePixRow = {
+        provider: "gamepix",
+        display_name: "GamePix Catalog Feed",
+        is_enabled: true,
+        auto_approve: false,
+        sync_interval_minutes: 360,
+        config: {
+          feedUrl: appConfig.gamePixFeedUrl,
+          pageSize: 24
+        },
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const { data: inserted } = await this.client.from("provider_configs").upsert(gamePixRow, { onConflict: "provider", ignoreDuplicates: true }).select("*");
+      if (inserted && inserted.length > 0) {
+        providers = [...providers, inserted[0]];
+      } else {
+        providers = [
+          ...providers,
+          {
+            ...gamePixRow,
+            last_synced_at: null,
+            last_status: "idle",
+            last_error: null
+          }
+        ];
+      }
+    }
     const { data: countsData } = await this.client.from("games").select("provider");
     const counts = /* @__PURE__ */ new Map();
     for (const row of countsData || []) {
       counts.set(row.provider, (counts.get(row.provider) || 0) + 1);
     }
-    return providers.filter((p) => p.provider !== "playkovo").map((p) => ({
+    return providers.filter((p) => p.provider !== "playkovo" && p.provider !== "famobi").map((p) => ({
       ...p,
       game_count: counts.get(p.provider) || 0,
-      credentials_configured: true
+      credentials_configured: true,
+      endpoint_summary: p.endpoint_summary || (p.provider === "gamepix" ? `GET ${appConfig.gamePixFeedUrl}` : p.provider === "gamearter" ? `GET ${appConfig.gameArterBaseUrl}/games` : "Public submission portal (/submit)"),
+      permission_basis: p.permission_basis || (p.provider === "gamepix" ? "Official publisher JSON feed (iframe embed)" : p.provider === "gamearter" ? "Open publisher distribution API (iframe embed)" : "Verified developer permission grant")
     }));
   }
   async getProvider(provider) {
@@ -3137,6 +3187,10 @@ function mapCategoryAlias(raw) {
     action: "action",
     shooter: "action",
     fighting: "action",
+    battle: "action",
+    airplane: "action",
+    tanks: "action",
+    zombie: "action",
     fps: "action",
     adventure: "adventure",
     rpg: "adventure",
@@ -3148,6 +3202,12 @@ function mapCategoryAlias(raw) {
     logic: "puzzle",
     match3: "puzzle",
     "match-3": "puzzle",
+    mahjong: "puzzle",
+    memory: "puzzle",
+    "2048": "puzzle",
+    "bubble-shooter": "arcade",
+    breakout: "arcade",
+    skill: "arcade",
     racing: "racing",
     driving: "racing",
     cars: "racing",
@@ -3156,15 +3216,22 @@ function mapCategoryAlias(raw) {
     soccer: "sports",
     basketball: "sports",
     strategy: "strategy",
+    "time-management-and-strategy": "strategy",
     tower: "strategy",
     "tower-defense": "strategy",
     board: "strategy",
     card: "strategy",
+    cards: "strategy",
     simulation: "simulation",
     sim: "simulation",
     management: "simulation",
+    farming: "simulation",
+    building: "simulation",
     idle: "simulation",
+    tamagotchi: "simulation",
+    cooking: "simulation",
     platformer: "platformer",
+    "jump-and-run": "platformer",
     jump: "platformer",
     runner: "platformer",
     multiplayer: "multiplayer",
@@ -3172,7 +3239,14 @@ function mapCategoryAlias(raw) {
     ".io": "multiplayer",
     casual: "casual",
     hypercasual: "casual",
+    "hyper-casual": "casual",
+    cats: "casual",
+    girls: "casual",
+    "make-up": "casual",
+    "dress-up": "casual",
     educational: "educational",
+    quiz: "educational",
+    trivia: "educational",
     math: "educational",
     word: "educational"
   };
@@ -4690,9 +4764,216 @@ var GameArterProvider = class {
   }
 };
 
+// server/providers/gamepix.ts
+init_config();
+function pickPagination(limit) {
+  if (limit <= 12) return 12;
+  if (limit <= 24) return 24;
+  if (limit <= 48) return 48;
+  return 96;
+}
+function safeSid(raw) {
+  const cleaned = raw.trim();
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(cleaned) ? cleaned : "1";
+}
+function parseTotalFromLastPage(lastPageUrl, pageSize, fallback) {
+  if (!lastPageUrl) return fallback;
+  try {
+    const parsed = new URL(lastPageUrl);
+    const lastPage = Number(parsed.searchParams.get("page"));
+    if (Number.isFinite(lastPage) && lastPage > 0) {
+      return lastPage * pageSize;
+    }
+  } catch {
+  }
+  return fallback;
+}
+var SIMULATED_GAMEPIX_FEED = [
+  {
+    provider_id: "gamepix",
+    provider_game_id: "gp-sim-drop-planets",
+    title: "Drop Planets (Simulated)",
+    description: "Merge matching celestial spheres and chain gravity combos before the orbit fills up. (Simulated GamePix feed entry for testing.)",
+    controls: "Click, tap, or drag to drop planets.",
+    thumbnail_url: "",
+    embed_url: "https://play.gamepix.com/drop-planets/embed?sid=1",
+    category_slug: "puzzle",
+    tags: ["puzzle", "merge", "simulated-feed"],
+    provider: "gamepix",
+    developer_name: "GamePix Partner",
+    distribution_permission: "authorized_feed",
+    platforms: { desktop: true, mobile: true },
+    allow_fullscreen: true,
+    sandbox_policy: "allow-scripts allow-same-origin allow-pointer-lock",
+    source_url: "https://feeds.gamepix.com/v2/json"
+  },
+  {
+    provider_id: "gamepix",
+    provider_game_id: "gp-sim-sky-drift",
+    title: "Sky Drift Arena (Simulated)",
+    description: "Pilot nimble aircraft through aerial rings and outmaneuver rival waves. (Simulated GamePix feed entry for testing.)",
+    controls: "Arrow keys or WASD to steer.",
+    thumbnail_url: "",
+    embed_url: "https://play.gamepix.com/sky-drift-arena/embed?sid=1",
+    category_slug: "action",
+    tags: ["action", "arcade", "simulated-feed"],
+    provider: "gamepix",
+    developer_name: "GamePix Partner",
+    distribution_permission: "authorized_feed",
+    platforms: { desktop: true, mobile: true },
+    allow_fullscreen: true,
+    sandbox_policy: "allow-scripts allow-same-origin allow-pointer-lock",
+    source_url: "https://feeds.gamepix.com/v2/json"
+  },
+  {
+    provider_id: "gamepix",
+    provider_game_id: "gp-sim-pixel-kick",
+    title: "Pixel Kick Cup (Simulated)",
+    description: "Fast arcade soccer matches with one-button volleys and knockout brackets. (Simulated GamePix feed entry for testing.)",
+    controls: "Arrow keys to move, Space to kick.",
+    thumbnail_url: "",
+    embed_url: "https://play.gamepix.com/pixel-kick-cup/embed?sid=1",
+    category_slug: "sports",
+    tags: ["sports", "soccer", "simulated-feed"],
+    provider: "gamepix",
+    developer_name: "GamePix Partner",
+    distribution_permission: "authorized_feed",
+    platforms: { desktop: true, mobile: true },
+    allow_fullscreen: true,
+    sandbox_policy: "allow-scripts allow-same-origin allow-pointer-lock",
+    source_url: "https://feeds.gamepix.com/v2/json"
+  }
+];
+var GamePixProvider = class {
+  constructor() {
+    this.id = "gamepix";
+    this.displayName = "GamePix Catalog Feed";
+    this.permissionBasis = "Official publisher JSON feed (https://feeds.gamepix.com/v2/json)";
+  }
+  async fetchGames(options = {}) {
+    if (options.simulated) {
+      return {
+        games: SIMULATED_GAMEPIX_FEED,
+        totalAvailable: SIMULATED_GAMEPIX_FEED.length,
+        completeSnapshot: false,
+        errors: [],
+        mode: "simulated"
+      };
+    }
+    const baseCheck = validatePublicHttpUrl(appConfig.gamePixFeedUrl, "GamePix feed URL");
+    if (!baseCheck.valid || !baseCheck.normalized) {
+      return {
+        games: [],
+        totalAvailable: 0,
+        completeSnapshot: false,
+        errors: [{ reason: baseCheck.reason || "Invalid GamePix feed URL configuration." }],
+        mode: "live"
+      };
+    }
+    const sid = safeSid(appConfig.gamePixSid);
+    const limit = Math.min(50, Math.max(1, options.limit || 15));
+    const offset = Math.max(0, options.offset || 0);
+    const pagination = pickPagination(limit);
+    const page = Math.floor(offset / pagination) + 1;
+    const sliceStart = offset % pagination;
+    const feedUrlObj = new URL(baseCheck.normalized);
+    feedUrlObj.searchParams.set("sid", sid);
+    feedUrlObj.searchParams.set("pagination", String(pagination));
+    feedUrlObj.searchParams.set("page", String(page));
+    feedUrlObj.searchParams.set("order", "quality");
+    const errors = [];
+    const games = [];
+    let payload;
+    try {
+      const res = await fetch(feedUrlObj.toString(), {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "VEXPLAY-CatalogSync/1.0"
+        },
+        signal: AbortSignal.timeout(15e3)
+      });
+      if (!res.ok) {
+        return {
+          games: [],
+          totalAvailable: 0,
+          completeSnapshot: false,
+          errors: [{ reason: `GamePix feed returned HTTP ${res.status}.` }],
+          mode: "live"
+        };
+      }
+      payload = await res.json();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error reaching GamePix feed.";
+      return {
+        games: [],
+        totalAvailable: 0,
+        completeSnapshot: false,
+        errors: [{ reason: `GamePix feed fetch failed: ${msg}` }],
+        mode: "live"
+      };
+    }
+    const allItems = Array.isArray(payload.items) ? payload.items : [];
+    const totalAvailable = parseTotalFromLastPage(payload.last_page_url, pagination, allItems.length);
+    const slice = allItems.slice(sliceStart, sliceStart + limit);
+    for (const item of slice) {
+      const rawId = item.id !== void 0 ? String(item.id).trim() : "";
+      const rawNamespace = typeof item.namespace === "string" ? item.namespace.trim() : "";
+      const providerGameId = sanitizePlainText(rawNamespace || rawId, 100);
+      if (!providerGameId || !item.title) {
+        errors.push({ title: item.title, reason: "Skipped GamePix entry missing id/namespace or title." });
+        continue;
+      }
+      if (!/^[a-z0-9._-]+$/i.test(providerGameId)) {
+        errors.push({ provider_game_id: providerGameId, title: item.title, reason: "Invalid GamePix identifier format." });
+        continue;
+      }
+      let embedUrl = typeof item.url === "string" && item.url.trim() ? item.url.trim() : `https://play.gamepix.com/${encodeURIComponent(providerGameId)}/embed?sid=${encodeURIComponent(sid)}`;
+      try {
+        const parsedEmbed = new URL(embedUrl);
+        if (!parsedEmbed.searchParams.has("sid")) {
+          parsedEmbed.searchParams.set("sid", sid);
+          embedUrl = parsedEmbed.toString();
+        }
+      } catch {
+      }
+      const categoryRaw = typeof item.category === "string" ? item.category.trim() : "arcade";
+      const title = sanitizePlainText(item.title, 120);
+      games.push({
+        provider_id: this.id,
+        provider_game_id: providerGameId,
+        title,
+        description: sanitizeMultilineText(item.description, 2e3) || `Play ${title} directly in your browser on VEXPLAY via GamePix.`,
+        controls: "",
+        thumbnail_url: item.banner_image || item.image || "",
+        embed_url: embedUrl,
+        category_slug: mapCategoryAlias(categoryRaw),
+        tags: sanitizeTags([categoryRaw, item.orientation || "", "html5"]),
+        provider: this.id,
+        developer_name: "GamePix Partner",
+        distribution_permission: "authorized_feed",
+        platforms: {
+          desktop: true,
+          mobile: true
+        },
+        allow_fullscreen: true,
+        sandbox_policy: "allow-scripts allow-same-origin allow-pointer-lock",
+        source_url: baseCheck.normalized
+      });
+    }
+    return {
+      games,
+      totalAvailable,
+      completeSnapshot: false,
+      errors,
+      mode: "live"
+    };
+  }
+};
+
 // server/services/game-importer.ts
 var registry = /* @__PURE__ */ new Map([
   ["gamearter", new GameArterProvider()],
+  ["gamepix", new GamePixProvider()],
   ["developer_submission", new DeveloperSubmissionProvider()]
 ]);
 var activeSyncLocks = /* @__PURE__ */ new Set();

@@ -1195,18 +1195,66 @@ class SupabaseStore implements DataStore {
 
   async listProviders(): Promise<ProviderConfigRecord[]> {
     const { data } = await this.client.from('provider_configs').select('*').order('provider');
-    const providers = (data || []) as ProviderConfigRecord[];
+    let providers = (data || []) as ProviderConfigRecord[];
+
+    // Ensure built-in GamePix provider row exists on existing databases without requiring a manual SQL re-run
+    if (!providers.some((p) => p.provider === 'gamepix')) {
+      const gamePixRow = {
+        provider: 'gamepix',
+        display_name: 'GamePix Catalog Feed',
+        is_enabled: true,
+        auto_approve: false,
+        sync_interval_minutes: 360,
+        config: {
+          feedUrl: appConfig.gamePixFeedUrl,
+          pageSize: 24,
+        },
+        updated_at: new Date().toISOString(),
+      };
+      const { data: inserted } = await this.client
+        .from('provider_configs')
+        .upsert(gamePixRow, { onConflict: 'provider', ignoreDuplicates: true })
+        .select('*');
+      if (inserted && inserted.length > 0) {
+        providers = [...providers, inserted[0] as ProviderConfigRecord];
+      } else {
+        providers = [
+          ...providers,
+          {
+            ...gamePixRow,
+            last_synced_at: null,
+            last_status: 'idle',
+            last_error: null,
+          },
+        ];
+      }
+    }
+
     const { data: countsData } = await this.client.from('games').select('provider');
     const counts = new Map<string, number>();
     for (const row of countsData || []) {
       counts.set(row.provider, (counts.get(row.provider) || 0) + 1);
     }
     return providers
-      .filter((p) => p.provider !== 'playkovo')
+      .filter((p) => p.provider !== 'playkovo' && p.provider !== 'famobi')
       .map((p) => ({
         ...p,
         game_count: counts.get(p.provider) || 0,
         credentials_configured: true,
+        endpoint_summary:
+          p.endpoint_summary ||
+          (p.provider === 'gamepix'
+            ? `GET ${appConfig.gamePixFeedUrl}`
+            : p.provider === 'gamearter'
+            ? `GET ${appConfig.gameArterBaseUrl}/games`
+            : 'Public submission portal (/submit)'),
+        permission_basis:
+          p.permission_basis ||
+          (p.provider === 'gamepix'
+            ? 'Official publisher JSON feed (iframe embed)'
+            : p.provider === 'gamearter'
+            ? 'Open publisher distribution API (iframe embed)'
+            : 'Verified developer permission grant'),
       }));
   }
 
