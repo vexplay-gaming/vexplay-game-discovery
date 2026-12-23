@@ -2300,48 +2300,20 @@ function apiCorsMiddleware(req, res, next) {
 }
 
 // server/middleware/rate-limit.ts
-import rateLimit from "express-rate-limit";
-var publicApiLimiter = rateLimit({
-  windowMs: 6e4,
-  limit: 120,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "Too many requests. Please slow down and try again." }
-});
-var analyticsLimiter = rateLimit({
-  windowMs: 6e4,
-  limit: 60,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "Analytics rate limit reached." }
-});
-var submissionLimiter = rateLimit({
-  windowMs: 15 * 6e4,
-  limit: 10,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "Submission limit reached. Please wait before submitting again." }
-});
+import { rateLimit } from "express-rate-limit";
+var noopLimiter = (_req, _res, next) => next();
+var publicApiLimiter = noopLimiter;
+var analyticsLimiter = noopLimiter;
+var submissionLimiter = noopLimiter;
+var adminActionLimiter = noopLimiter;
+var uploadLimiter = noopLimiter;
 var authLimiter = rateLimit({
   windowMs: 15 * 6e4,
-  limit: 20,
+  limit: 100,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
   message: { error: "Too many sign-in attempts. Please wait and try again." }
-});
-var adminActionLimiter = rateLimit({
-  windowMs: 6e4,
-  limit: 60,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "Admin action rate limit reached." }
-});
-var uploadLimiter = rateLimit({
-  windowMs: 15 * 6e4,
-  limit: 20,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "Upload rate limit reached. Please wait before uploading another archive." }
 });
 
 // server/playable-games.ts
@@ -4642,7 +4614,6 @@ var SIMULATED_GAMEARTER_FEED = [
     source_url: "https://www.gamearter.com/api/v1/catalog"
   }
 ];
-var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var GameArterProvider = class {
   constructor() {
     this.id = "gamearter";
@@ -4720,7 +4691,6 @@ var GameArterProvider = class {
       }
       let detail = {};
       try {
-        await sleep(150);
         const detailRes = await fetch(`${baseCheck.normalized.replace(/\/+$/, "")}/games/${encodeURIComponent(safeSlug)}`, {
           headers,
           signal: AbortSignal.timeout(8e3)

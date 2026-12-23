@@ -96,8 +96,6 @@ const SIMULATED_GAMEARTER_FEED: NormalizedGameInput[] = [
   },
 ];
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 export class GameArterProvider implements GameProvider {
   readonly id = 'gamearter';
   readonly displayName = 'GameArter Catalog API';
@@ -183,7 +181,6 @@ export class GameArterProvider implements GameProvider {
 
       let detail: GameArterDetailResponse = {};
       try {
-        await sleep(150);
         const detailRes = await fetch(`${baseCheck.normalized.replace(/\/+$/, '')}/games/${encodeURIComponent(safeSlug)}`, {
           headers,
           signal: AbortSignal.timeout(8_000),
