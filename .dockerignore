@@ -9,5 +9,6 @@ dist-server.js
 !.env.example
 server.ts
 server
+vexplay-routes.mjs
 supabase
 *.log
