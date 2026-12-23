@@ -11,10 +11,10 @@ const parseList = (raw: string | undefined, fallback: string[]): string[] => {
     .filter(Boolean);
 };
 
-const parseOriginList = (raw: string | undefined, defaults: string[]): string[] => {
-  const source = raw && raw.trim() ? raw.split(',') : [];
+const parseOriginList = (rawList: Array<string | undefined>, defaults: string[]): string[] => {
   const merged = new Set<string>();
-  for (const candidate of [...defaults, ...source]) {
+  const extraEntries = rawList.flatMap((raw) => (raw && raw.trim() ? raw.split(',') : []));
+  for (const candidate of [...defaults, ...extraEntries]) {
     const trimmed = candidate.trim();
     if (!trimmed) continue;
     try {
@@ -49,18 +49,30 @@ export const appConfig = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: isProd,
   appUrl: resolvedAppUrl,
-  corsAllowedOrigins: parseOriginList(process.env.CORS_ALLOWED_ORIGINS, defaultCorsOrigins),
+  corsAllowedOrigins: parseOriginList(
+    [process.env.CORS_ALLOWED_ORIGINS, process.env.EXTRA_ALLOWED_ORIGINS],
+    defaultCorsOrigins
+  ),
 
-  // Supabase (server-side only — never send service role key to browser)
-  // Using getters so runtime-injected environment variables are always read fresh
+  // Supabase (server-side only — never send service role/secret key to browser)
+  // Using getters so runtime-injected env vars are always read fresh; supports both
+  // standard SUPABASE_* names and noconfig's PUBLIC_SUPABASE_* / SUPABASE_SECRET_KEY names.
   get supabaseUrl(): string {
-    return (process.env.SUPABASE_URL || '').trim();
+    return (process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL || '').trim();
   },
   get supabaseServiceRoleKey(): string {
-    return (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    return (
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_SECRET_KEY ||
+      ''
+    ).trim();
   },
   get supabaseAnonKey(): string {
-    return (process.env.SUPABASE_ANON_KEY || '').trim();
+    return (
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      ''
+    ).trim();
   },
 
   // External noconfig backend URL checked by storage diagnostics

@@ -19,10 +19,10 @@ var init_config = __esm({
       if (!raw || !raw.trim()) return fallback;
       return raw.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
     };
-    parseOriginList = (raw, defaults) => {
-      const source = raw && raw.trim() ? raw.split(",") : [];
+    parseOriginList = (rawList, defaults) => {
       const merged = /* @__PURE__ */ new Set();
-      for (const candidate of [...defaults, ...source]) {
+      const extraEntries = rawList.flatMap((raw) => raw && raw.trim() ? raw.split(",") : []);
+      for (const candidate of [...defaults, ...extraEntries]) {
         const trimmed = candidate.trim();
         if (!trimmed) continue;
         try {
@@ -50,17 +50,21 @@ var init_config = __esm({
       nodeEnv: process.env.NODE_ENV || "development",
       isProduction: isProd,
       appUrl: resolvedAppUrl,
-      corsAllowedOrigins: parseOriginList(process.env.CORS_ALLOWED_ORIGINS, defaultCorsOrigins),
-      // Supabase (server-side only — never send service role key to browser)
-      // Using getters so runtime-injected environment variables are always read fresh
+      corsAllowedOrigins: parseOriginList(
+        [process.env.CORS_ALLOWED_ORIGINS, process.env.EXTRA_ALLOWED_ORIGINS],
+        defaultCorsOrigins
+      ),
+      // Supabase (server-side only — never send service role/secret key to browser)
+      // Using getters so runtime-injected env vars are always read fresh; supports both
+      // standard SUPABASE_* names and noconfig's PUBLIC_SUPABASE_* / SUPABASE_SECRET_KEY names.
       get supabaseUrl() {
-        return (process.env.SUPABASE_URL || "").trim();
+        return (process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL || "").trim();
       },
       get supabaseServiceRoleKey() {
-        return (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+        return (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
       },
       get supabaseAnonKey() {
-        return (process.env.SUPABASE_ANON_KEY || "").trim();
+        return (process.env.SUPABASE_ANON_KEY || process.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY || "").trim();
       },
       // External noconfig backend URL checked by storage diagnostics
       noconfigBackendUrl: (process.env.NOCONFIG_BACKEND_URL || process.env.API_BASE_URL || "https://vexplay.noconfig.online").trim().replace(/\/+$/, ""),
