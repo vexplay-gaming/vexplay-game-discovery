@@ -1,0 +1,6 @@
+{
+  "name": "VEXPLAY",
+  "description": "Automated browser game discovery and distribution platform with Supabase catalog sync, developer submissions, analytics, and admin controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

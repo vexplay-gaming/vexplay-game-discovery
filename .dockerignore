@@ -1,0 +1,13 @@
+# Exclude backend code, secrets, and build artifacts from the frontend container context
+node_modules
+dist
+dist-server.js
+.git
+.aistudio
+.env
+.env.*
+!.env.example
+server.ts
+server
+supabase
+*.log
