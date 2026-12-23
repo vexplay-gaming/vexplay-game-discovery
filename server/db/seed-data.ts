@@ -145,22 +145,6 @@ export const SEED_PROVIDERS: ProviderConfigRecord[] = [
     permission_basis: 'Open publisher distribution API (iframe embed)',
   },
   {
-    provider: 'playkovo',
-    display_name: 'PlayKovo JSON Feed',
-    is_enabled: true,
-    auto_approve: false,
-    sync_interval_minutes: 360,
-    last_synced_at: null,
-    last_status: 'idle',
-    last_error: null,
-    config: {
-      feedUrlEnv: 'PLAYKOVO_FEED_URL',
-    },
-    updated_at: nowIso(),
-    endpoint_summary: 'PLAYKOVO_FEED_URL or direct JSON catalog upload',
-    permission_basis: 'Authorized publisher JSON feed / embed code',
-  },
-  {
     provider: 'developer_submission',
     display_name: 'Independent Developers',
     is_enabled: true,

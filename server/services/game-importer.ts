@@ -1,7 +1,6 @@
 import { getStore } from '../db/store.ts';
 import { DeveloperSubmissionProvider } from '../providers/developer-submissions.ts';
 import { GameArterProvider } from '../providers/gamearter.ts';
-import { PlayKovoProvider } from '../providers/playkovo.ts';
 import { GameProvider, ProviderFetchOptions } from '../providers/types.ts';
 import { GameImportError, GameImportLogRecord } from '../types.ts';
 import { invalidateCatalogCache } from './game-catalog.ts';
@@ -17,7 +16,6 @@ import {
 
 const registry = new Map<string, GameProvider>([
   ['gamearter', new GameArterProvider()],
-  ['playkovo', new PlayKovoProvider()],
   ['developer_submission', new DeveloperSubmissionProvider()],
 ]);
 

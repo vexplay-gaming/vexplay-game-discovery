@@ -77,15 +77,12 @@ var init_config = __esm({
       // Providers
       gameArterBaseUrl: (process.env.GAMEARTER_API_BASE_URL || "https://www.gamearter.com/api/v1/catalog").replace(/\/+$/, ""),
       gameArterApiKey: (process.env.GAMEARTER_API_KEY || "").trim(),
-      playKovoFeedUrl: (process.env.PLAYKOVO_FEED_URL || "").trim(),
       // Authorized embed origin allowlist (includes remote game CDN origin + verified providers + same-origin /play/)
       allowedEmbedOrigins: parseList(process.env.ALLOWED_EMBED_ORIGINS, [
         "https://games.vexplay.org",
         "https://www.gamearter.com",
         "https://gamearter.com",
         "https://cdn.gamearter.com",
-        "https://playkovo.com",
-        "https://www.playkovo.com",
         "https://vexplay.org"
       ]),
       // Supabase Storage bucket for remote HTML5 games (server-side ONLY — never expose service role key)
@@ -791,22 +788,6 @@ var SEED_PROVIDERS = [
     permission_basis: "Open publisher distribution API (iframe embed)"
   },
   {
-    provider: "playkovo",
-    display_name: "PlayKovo JSON Feed",
-    is_enabled: true,
-    auto_approve: false,
-    sync_interval_minutes: 360,
-    last_synced_at: null,
-    last_status: "idle",
-    last_error: null,
-    config: {
-      feedUrlEnv: "PLAYKOVO_FEED_URL"
-    },
-    updated_at: nowIso(),
-    endpoint_summary: "PLAYKOVO_FEED_URL or direct JSON catalog upload",
-    permission_basis: "Authorized publisher JSON feed / embed code"
-  },
-  {
     provider: "developer_submission",
     display_name: "Independent Developers",
     is_enabled: true,
@@ -1433,7 +1414,7 @@ var LocalPreviewStore = class {
         ...p,
         config: { ...p.config },
         game_count,
-        credentials_configured: p.provider === "playkovo" ? Boolean(appConfig.playKovoFeedUrl) : p.provider === "gamearter" ? true : true
+        credentials_configured: true
       };
     });
   }
@@ -1994,10 +1975,10 @@ var SupabaseStore = class {
     for (const row of countsData || []) {
       counts.set(row.provider, (counts.get(row.provider) || 0) + 1);
     }
-    return providers.map((p) => ({
+    return providers.filter((p) => p.provider !== "playkovo").map((p) => ({
       ...p,
       game_count: counts.get(p.provider) || 0,
-      credentials_configured: p.provider === "playkovo" ? Boolean(appConfig.playKovoFeedUrl) : true
+      credentials_configured: true
     }));
   }
   async getProvider(provider) {
@@ -4709,182 +4690,9 @@ var GameArterProvider = class {
   }
 };
 
-// server/providers/playkovo.ts
-init_config();
-var SIMULATED_PLAYKOVO_FEED = [
-  {
-    provider_id: "playkovo",
-    provider_game_id: "pk-sim-timber-sort",
-    title: "Timber Sort",
-    description: "Arrange milled oak and cedar planks into tidy workshop bays under a gentle clock. (Simulated PlayKovo JSON feed entry for testing.)",
-    controls: "Click or drag planks between open racks.",
-    thumbnail_url: "",
-    embed_url: "https://playkovo.com/embed/timber-sort",
-    category_slug: "casual",
-    tags: ["casual", "sorting", "relaxing", "simulated-feed"],
-    provider: "playkovo",
-    developer_name: "PlayKovo Catalog",
-    distribution_permission: "authorized_feed",
-    platforms: { desktop: true, mobile: true },
-    allow_fullscreen: true,
-    sandbox_policy: "allow-scripts allow-same-origin",
-    source_url: "https://playkovo.com"
-  },
-  {
-    provider_id: "playkovo",
-    provider_game_id: "pk-sim-ridge-ski",
-    title: "Ridge Slalom",
-    description: "Carve crisp gates down alpine powder slopes and beat your seasonal checkpoint splits. (Simulated PlayKovo JSON feed entry for testing.)",
-    controls: "Arrow Left / Right to carve around flags.",
-    thumbnail_url: "",
-    embed_url: "https://playkovo.com/embed/ridge-ski",
-    category_slug: "sports",
-    tags: ["sports", "skiing", "alpine", "simulated-feed"],
-    provider: "playkovo",
-    developer_name: "PlayKovo Catalog",
-    distribution_permission: "authorized_feed",
-    platforms: { desktop: true, mobile: true },
-    allow_fullscreen: true,
-    sandbox_policy: "allow-scripts allow-same-origin",
-    source_url: "https://playkovo.com"
-  }
-];
-function extractIframeSrc(raw) {
-  const match = raw.match(/src=["']([^"']+)["']/i);
-  return match ? match[1] : raw;
-}
-var PlayKovoProvider = class {
-  constructor() {
-    this.id = "playkovo";
-    this.displayName = "PlayKovo JSON Feed";
-    this.permissionBasis = "Authorized PlayKovo publisher JSON feed or direct catalog upload";
-  }
-  normalizeArray(rawItems) {
-    const games = [];
-    const errors = [];
-    for (const raw of rawItems) {
-      if (!raw || typeof raw !== "object") {
-        errors.push({ reason: "Skipped invalid non-object JSON feed entry." });
-        continue;
-      }
-      const item = raw;
-      const title = sanitizePlainText(item.title || item.name || "", 120);
-      const id = sanitizePlainText(String(item.id ?? item.slug ?? ""), 120);
-      if (!id || !title) {
-        errors.push({ title: title || void 0, reason: "Entry missing required id/slug or title." });
-        continue;
-      }
-      const rawEmbedSource = item.embed_url || item.url || (item.iframe ? extractIframeSrc(item.iframe) : "");
-      if (!rawEmbedSource) {
-        errors.push({ provider_game_id: id, title, reason: "Entry missing embed_url." });
-        continue;
-      }
-      const categoryRaw = item.category || item.categories?.[0] || "casual";
-      games.push({
-        provider_id: this.id,
-        provider_game_id: id,
-        title,
-        description: sanitizeMultilineText(item.description || "", 2e3) || `Play ${title} directly in your browser.`,
-        controls: sanitizePlainText(item.controls || "", 400),
-        thumbnail_url: item.thumbnail_url || item.thumbnail || item.image || "",
-        embed_url: rawEmbedSource,
-        category_slug: mapCategoryAlias(categoryRaw),
-        tags: sanitizeTags(item.tags || []),
-        provider: this.id,
-        developer_name: sanitizePlainText(item.developer_name || item.developer || "PlayKovo Publisher", 100),
-        distribution_permission: "authorized_feed",
-        platforms: { desktop: true, mobile: true },
-        allow_fullscreen: true,
-        sandbox_policy: "allow-scripts allow-same-origin",
-        source_url: "https://playkovo.com"
-      });
-    }
-    return { games, errors };
-  }
-  async fetchGames(options = {}) {
-    if (options.customJsonItems) {
-      const { games, errors } = this.normalizeArray(options.customJsonItems);
-      return {
-        games,
-        totalAvailable: options.customJsonItems.length,
-        completeSnapshot: false,
-        errors,
-        mode: "json_upload"
-      };
-    }
-    if (options.simulated) {
-      return {
-        games: SIMULATED_PLAYKOVO_FEED,
-        totalAvailable: SIMULATED_PLAYKOVO_FEED.length,
-        completeSnapshot: false,
-        errors: [],
-        mode: "simulated"
-      };
-    }
-    if (!appConfig.playKovoFeedUrl) {
-      return {
-        games: [],
-        totalAvailable: 0,
-        completeSnapshot: false,
-        errors: [
-          {
-            reason: "PLAYKOVO_FEED_URL is not configured. Set it in your server environment or upload a PlayKovo JSON catalog file in Admin -> Providers."
-          }
-        ],
-        mode: "live"
-      };
-    }
-    const urlCheck = validatePublicHttpUrl(appConfig.playKovoFeedUrl, "PlayKovo feed URL");
-    if (!urlCheck.valid || !urlCheck.normalized) {
-      return {
-        games: [],
-        totalAvailable: 0,
-        completeSnapshot: false,
-        errors: [{ reason: urlCheck.reason || "Invalid PLAYKOVO_FEED_URL." }],
-        mode: "live"
-      };
-    }
-    try {
-      const res = await fetch(urlCheck.normalized, {
-        headers: { Accept: "application/json", "User-Agent": "VEXPLAY-CatalogSync/1.0" },
-        signal: AbortSignal.timeout(12e3)
-      });
-      if (!res.ok) {
-        return {
-          games: [],
-          totalAvailable: 0,
-          completeSnapshot: false,
-          errors: [{ reason: `PlayKovo feed returned HTTP ${res.status}.` }],
-          mode: "live"
-        };
-      }
-      const data = await res.json();
-      const rawList = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray(data.games) ? data.games : [];
-      const { games, errors } = this.normalizeArray(rawList);
-      return {
-        games,
-        totalAvailable: rawList.length,
-        completeSnapshot: true,
-        errors,
-        mode: "live"
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Network error reading PlayKovo JSON feed.";
-      return {
-        games: [],
-        totalAvailable: 0,
-        completeSnapshot: false,
-        errors: [{ reason: `PlayKovo feed fetch failed: ${msg}` }],
-        mode: "live"
-      };
-    }
-  }
-};
-
 // server/services/game-importer.ts
 var registry = /* @__PURE__ */ new Map([
   ["gamearter", new GameArterProvider()],
-  ["playkovo", new PlayKovoProvider()],
   ["developer_submission", new DeveloperSubmissionProvider()]
 ]);
 var activeSyncLocks = /* @__PURE__ */ new Set();
@@ -5111,26 +4919,6 @@ router6.post("/:provider/sync", async (req, res) => {
     res.json({ importLog: log });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Sync trigger failed." });
-  }
-});
-var jsonUploadSchema = z5.object({
-  games: z5.array(z5.unknown()).min(1, "Provide at least one game object in the JSON array.").max(200)
-});
-router6.post("/playkovo/import-json", async (req, res) => {
-  const parsed = jsonUploadSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid JSON catalog array." });
-    return;
-  }
-  try {
-    const log = await runProviderImport("playkovo", {
-      mode: "json_upload",
-      customJsonItems: parsed.data.games,
-      actor: req.adminActor || "admin"
-    });
-    res.json({ importLog: log });
-  } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : "JSON import failed." });
   }
 });
 router6.get("/logs", async (_req, res) => {

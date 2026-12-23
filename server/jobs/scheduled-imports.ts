@@ -12,7 +12,6 @@ export async function runScheduledSyncCycle(): Promise<void> {
     const providers = await getStore().listProviders();
     for (const p of providers) {
       if (!p.is_enabled || p.provider === 'developer_submission') continue;
-      if (p.provider === 'playkovo' && !appConfig.playKovoFeedUrl) continue;
       try {
         await runProviderImport(p.provider, { mode: 'scheduled', actor: 'scheduler' });
       } catch (err) {

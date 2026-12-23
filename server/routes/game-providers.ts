@@ -79,29 +79,6 @@ router.post('/:provider/sync', async (req: AuthedRequest, res) => {
   }
 });
 
-const jsonUploadSchema = z.object({
-  games: z.array(z.unknown()).min(1, 'Provide at least one game object in the JSON array.').max(200),
-});
-
-router.post('/playkovo/import-json', async (req: AuthedRequest, res) => {
-  const parsed = jsonUploadSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid JSON catalog array.' });
-    return;
-  }
-
-  try {
-    const log = await runProviderImport('playkovo', {
-      mode: 'json_upload',
-      customJsonItems: parsed.data.games,
-      actor: req.adminActor || 'admin',
-    });
-    res.json({ importLog: log });
-  } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'JSON import failed.' });
-  }
-});
-
 router.get('/logs', async (_req, res) => {
   try {
     const items = await getStore().listImportLogs(50);

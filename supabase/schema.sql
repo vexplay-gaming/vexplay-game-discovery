@@ -297,6 +297,5 @@ on conflict (slug) do nothing;
 -- Seed default provider registry entries
 insert into public.provider_configs (provider, display_name, is_enabled, auto_approve, sync_interval_minutes, config) values
   ('gamearter', 'GameArter Catalog API', true, false, 360, '{"baseUrl": "https://www.gamearter.com/api/v1/catalog", "pageSize": 25}'::jsonb),
-  ('playkovo', 'PlayKovo JSON Feed', true, false, 360, '{"feedUrlEnv": "PLAYKOVO_FEED_URL"}'::jsonb),
   ('developer_submission', 'Independent Developers', true, false, 0, '{"requiresReview": true}'::jsonb)
 on conflict (provider) do nothing;

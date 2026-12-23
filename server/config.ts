@@ -95,7 +95,6 @@ export const appConfig = {
     process.env.GAMEARTER_API_BASE_URL || 'https://www.gamearter.com/api/v1/catalog'
   ).replace(/\/+$/, ''),
   gameArterApiKey: (process.env.GAMEARTER_API_KEY || '').trim(),
-  playKovoFeedUrl: (process.env.PLAYKOVO_FEED_URL || '').trim(),
 
   // Authorized embed origin allowlist (includes remote game CDN origin + verified providers + same-origin /play/)
   allowedEmbedOrigins: parseList(process.env.ALLOWED_EMBED_ORIGINS, [
@@ -103,8 +102,6 @@ export const appConfig = {
     'https://www.gamearter.com',
     'https://gamearter.com',
     'https://cdn.gamearter.com',
-    'https://playkovo.com',
-    'https://www.playkovo.com',
     'https://vexplay.org',
   ]),
 

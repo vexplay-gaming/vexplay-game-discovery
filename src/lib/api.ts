@@ -206,11 +206,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(options),
     }, true),
-  importPlayKovoJson: (games: unknown[]) =>
-    request<{ importLog: ImportLog }>('/api/admin/providers/playkovo/import-json', {
-      method: 'POST',
-      body: JSON.stringify({ games }),
-    }, true),
 
   // Remote HTML5 Game Storage (Supabase Storage)
   getStorageOverview: () =>

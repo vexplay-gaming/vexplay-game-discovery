@@ -9,7 +9,6 @@ export type DistributionPermission =
 
 export type ProviderId =
   | 'gamearter'
-  | 'playkovo'
   | 'developer_submission'
   | 'vexplay_originals'
   | 'supabase_hosted';

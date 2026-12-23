@@ -447,12 +447,7 @@ class LocalPreviewStore implements DataStore {
         ...p,
         config: { ...p.config },
         game_count,
-        credentials_configured:
-          p.provider === 'playkovo'
-            ? Boolean(appConfig.playKovoFeedUrl)
-            : p.provider === 'gamearter'
-            ? true
-            : true,
+        credentials_configured: true,
       };
     });
   }
@@ -1206,11 +1201,13 @@ class SupabaseStore implements DataStore {
     for (const row of countsData || []) {
       counts.set(row.provider, (counts.get(row.provider) || 0) + 1);
     }
-    return providers.map((p) => ({
-      ...p,
-      game_count: counts.get(p.provider) || 0,
-      credentials_configured: p.provider === 'playkovo' ? Boolean(appConfig.playKovoFeedUrl) : true,
-    }));
+    return providers
+      .filter((p) => p.provider !== 'playkovo')
+      .map((p) => ({
+        ...p,
+        game_count: counts.get(p.provider) || 0,
+        credentials_configured: true,
+      }));
   }
 
   async getProvider(provider: string): Promise<ProviderConfigRecord | null> {
