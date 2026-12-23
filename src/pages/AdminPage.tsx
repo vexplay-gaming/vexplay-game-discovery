@@ -255,8 +255,9 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
     setDashError(null);
     try {
       const res = await api.triggerProviderSync(provider, { simulated, limit: 15, offset: 0 });
+      const firstReason = res.importLog.errors?.[0]?.reason;
       setDashNotice(
-        `Sync ${res.importLog.status}: ${res.importLog.games_added} added, ${res.importLog.games_updated} updated, ${res.importLog.games_skipped} skipped.`
+        `Sync ${res.importLog.status}: ${res.importLog.games_added} added, ${res.importLog.games_updated} updated, ${res.importLog.games_skipped} skipped.${firstReason ? ` First reason: ${firstReason}` : ''}`
       );
       await loadAll();
     } catch (err) {
@@ -747,14 +748,15 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
                       <th className="px-4 py-2.5 font-medium">Provider</th>
                       <th className="px-4 py-2.5 font-medium">Mode</th>
                       <th className="px-4 py-2.5 font-medium">Status</th>
-                      <th className="px-4 py-2.5 font-medium">Found / Added / Updated</th>
+                      <th className="px-4 py-2.5 font-medium">Found / Added / Updated / Skipped</th>
+                      <th className="px-4 py-2.5 font-medium">Reason / Errors</th>
                       <th className="px-4 py-2.5 font-medium">Started</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#232833]">
                     {importLogs.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-[#949BA8]">
+                        <td colSpan={6} className="px-4 py-8 text-center text-[#949BA8]">
                           No import runs recorded yet.
                         </td>
                       </tr>
@@ -765,7 +767,12 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
                           <td className="px-4 py-2.5 text-[#D0D5DF]">{l.mode}</td>
                           <td className="px-4 py-2.5 text-[#D0D5DF]">{l.status}</td>
                           <td className="px-4 py-2.5 font-mono tabular-nums text-[#D0D5DF]">
-                            {l.games_found} / {l.games_added} / {l.games_updated}
+                            {l.games_found} / {l.games_added} / {l.games_updated} / {l.games_skipped}
+                          </td>
+                          <td className="max-w-[320px] truncate px-4 py-2.5 text-amber-300" title={l.errors?.map((e) => `${e.title || e.provider_game_id || ''}: ${e.reason}`).join('\n') || ''}>
+                            {l.errors && l.errors.length > 0
+                              ? `${l.errors[0].reason}${l.errors.length > 1 ? ` (+${l.errors.length - 1} more)` : ''}`
+                              : '—'}
                           </td>
                           <td className="px-4 py-2.5 font-mono tabular-nums text-[#949BA8]">
                             {formatDate(l.started_at)}

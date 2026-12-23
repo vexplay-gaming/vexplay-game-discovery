@@ -1863,7 +1863,7 @@ var SupabaseStore = class {
         is_available: payload.is_available,
         last_checked_at: now
       }).eq("id", existing.id).select("*, category:categories(*)").single();
-      if (error2) throw new Error("Failed to update game record", { cause: error2 });
+      if (error2) throw new Error(`Failed to update game record: ${error2.message}`, { cause: error2 });
       await this.syncTags(existing.id, payload.tags);
       const [hydrated2] = await this.hydrateGames([updated]);
       return { game: hydrated2, action: changed ? "updated" : "unchanged" };
@@ -1871,7 +1871,7 @@ var SupabaseStore = class {
     let slug = payload.slug;
     const { data: slugConflict } = await this.client.from("games").select("id").eq("slug", slug).maybeSingle();
     if (slugConflict) slug = `${payload.slug}-${crypto3.randomBytes(2).toString("hex")}`;
-    const { data: inserted, error } = await this.client.from("games").insert({
+    const baseRow = {
       provider_id: payload.provider_id,
       provider_game_id: payload.provider_game_id,
       title: payload.title,
@@ -1891,14 +1891,26 @@ var SupabaseStore = class {
       is_active: payload.is_active,
       is_featured: payload.is_featured,
       is_available: payload.is_available,
+      source_url: payload.source_url,
+      last_checked_at: now
+    };
+    let { data: inserted, error } = await this.client.from("games").insert({
+      ...baseRow,
       status: payload.status || (payload.is_approved ? "approved" : "pending"),
       storage_prefix: payload.storage_prefix ?? null,
       entry_file: payload.entry_file || "index.html",
-      current_version_id: payload.current_version_id ?? null,
-      source_url: payload.source_url,
-      last_checked_at: now
+      current_version_id: payload.current_version_id ?? null
     }).select("*, category:categories(*)").single();
-    if (error) throw new Error("Failed to insert game record", { cause: error });
+    if (error && (error.code === "PGRST204" || /status|storage_prefix|entry_file|current_version_id/i.test(error.message))) {
+      const retry = await this.client.from("games").insert(baseRow).select("*, category:categories(*)").single();
+      inserted = retry.data;
+      error = retry.error;
+    }
+    if (error || !inserted) {
+      throw new Error(`Failed to insert game record: ${error?.message || "Unknown database error"}`, {
+        cause: error
+      });
+    }
     await this.syncTags(inserted.id, payload.tags);
     const [hydrated] = await this.hydrateGames([inserted]);
     return { game: hydrated, action: "added" };

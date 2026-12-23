@@ -1018,7 +1018,7 @@ class SupabaseStore implements DataStore {
         .eq('id', existing.id)
         .select('*, category:categories(*)')
         .single();
-      if (error) throw new Error('Failed to update game record', { cause: error });
+      if (error) throw new Error(`Failed to update game record: ${error.message}`, { cause: error });
       await this.syncTags(existing.id, payload.tags);
       const [hydrated] = await this.hydrateGames([updated as Record<string, unknown>]);
       return { game: hydrated, action: changed ? 'updated' : 'unchanged' };
@@ -1028,38 +1028,62 @@ class SupabaseStore implements DataStore {
     const { data: slugConflict } = await this.client.from('games').select('id').eq('slug', slug).maybeSingle();
     if (slugConflict) slug = `${payload.slug}-${crypto.randomBytes(2).toString('hex')}`;
 
-    const { data: inserted, error } = await this.client
+    const baseRow = {
+      provider_id: payload.provider_id,
+      provider_game_id: payload.provider_game_id,
+      title: payload.title,
+      slug,
+      description: payload.description,
+      controls: payload.controls,
+      thumbnail_url: payload.thumbnail_url,
+      embed_url: payload.embed_url,
+      category_id: payload.category_id,
+      provider: payload.provider,
+      developer_name: payload.developer_name,
+      distribution_permission: payload.distribution_permission,
+      platforms: payload.platforms,
+      allow_fullscreen: payload.allow_fullscreen,
+      sandbox_policy: payload.sandbox_policy,
+      is_approved: payload.is_approved,
+      is_active: payload.is_active,
+      is_featured: payload.is_featured,
+      is_available: payload.is_available,
+      source_url: payload.source_url,
+      last_checked_at: now,
+    };
+
+    let { data: inserted, error } = await this.client
       .from('games')
       .insert({
-        provider_id: payload.provider_id,
-        provider_game_id: payload.provider_game_id,
-        title: payload.title,
-        slug,
-        description: payload.description,
-        controls: payload.controls,
-        thumbnail_url: payload.thumbnail_url,
-        embed_url: payload.embed_url,
-        category_id: payload.category_id,
-        provider: payload.provider,
-        developer_name: payload.developer_name,
-        distribution_permission: payload.distribution_permission,
-        platforms: payload.platforms,
-        allow_fullscreen: payload.allow_fullscreen,
-        sandbox_policy: payload.sandbox_policy,
-        is_approved: payload.is_approved,
-        is_active: payload.is_active,
-        is_featured: payload.is_featured,
-        is_available: payload.is_available,
+        ...baseRow,
         status: payload.status || (payload.is_approved ? 'approved' : 'pending'),
         storage_prefix: payload.storage_prefix ?? null,
         entry_file: payload.entry_file || 'index.html',
         current_version_id: payload.current_version_id ?? null,
-        source_url: payload.source_url,
-        last_checked_at: now,
       })
       .select('*, category:categories(*)')
       .single();
-    if (error) throw new Error('Failed to insert game record', { cause: error });
+
+    // Compatibility fallback if 20261222_supabase_storage_games.sql has not been run yet
+    if (
+      error &&
+      (error.code === 'PGRST204' ||
+        /status|storage_prefix|entry_file|current_version_id/i.test(error.message))
+    ) {
+      const retry = await this.client
+        .from('games')
+        .insert(baseRow)
+        .select('*, category:categories(*)')
+        .single();
+      inserted = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !inserted) {
+      throw new Error(`Failed to insert game record: ${error?.message || 'Unknown database error'}`, {
+        cause: error,
+      });
+    }
     await this.syncTags(inserted.id, payload.tags);
     const [hydrated] = await this.hydrateGames([inserted as Record<string, unknown>]);
     return { game: hydrated, action: 'added' };
