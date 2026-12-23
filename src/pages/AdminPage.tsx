@@ -70,6 +70,7 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
   const [gamesQuery, setGamesQuery] = useState('');
   const [gamesStatus, setGamesStatus] = useState('all');
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
+  const [syncLimitByProvider, setSyncLimitByProvider] = useState<Record<string, number>>({});
   const [importLogs, setImportLogs] = useState<ImportLog[]>([]);
   const [submissions, setSubmissions] = useState<GameSubmission[]>([]);
   const [subFilter, setSubFilter] = useState('all');
@@ -251,19 +252,38 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
   };
 
   const handleSyncProvider = async (provider: string, simulated: boolean) => {
-    setBusyMessage(`Synchronizing ${provider}...`);
+    const limit = syncLimitByProvider[provider] || 24;
+    setBusyMessage(`Synchronizing ${provider} (next ${limit} games)...`);
     setDashError(null);
     try {
-      const res = await api.triggerProviderSync(provider, { simulated, limit: 15, offset: 0 });
+      // Omit offset so the backend automatically fetches and advances from config.nextOffset
+      const res = await api.triggerProviderSync(provider, { simulated, limit });
       const firstReason = res.importLog.errors?.[0]?.reason;
+      const skipNote =
+        res.importLog.games_skipped > 0 && !firstReason
+          ? ' (already imported / unchanged)'
+          : firstReason
+          ? ` First reason: ${firstReason}`
+          : '';
       setDashNotice(
-        `Sync ${res.importLog.status}: ${res.importLog.games_added} added, ${res.importLog.games_updated} updated, ${res.importLog.games_skipped} skipped.${firstReason ? ` First reason: ${firstReason}` : ''}`
+        `Sync ${res.importLog.status}: ${res.importLog.games_added} added, ${res.importLog.games_updated} updated, ${res.importLog.games_skipped} skipped.${skipNote}`
       );
       await loadAll();
     } catch (err) {
       setDashError(err instanceof Error ? err.message : 'Sync failed.');
     } finally {
       setBusyMessage(null);
+    }
+  };
+
+  const handleResetProviderOffset = async (provider: string) => {
+    setDashError(null);
+    try {
+      await api.updateProvider(provider, { reset_offset: true });
+      setDashNotice(`Reset ${provider} sync pointer back to #0.`);
+      await loadAll();
+    } catch (err) {
+      setDashError(err instanceof Error ? err.message : 'Failed to reset sync offset.');
     }
   };
 
@@ -697,34 +717,54 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
               )}
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {providers.map((p) => (
-                  <div key={p.provider} className="rounded-lg border border-[#232833] bg-[#13161C] p-5">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <h2 className="font-display text-base font-semibold text-[#F5F7FA]">
-                          {p.display_name}
-                        </h2>
-                        <div className="mt-1 text-xs text-[#949BA8]">
-                          {p.game_count ?? 0} games · Last sync: {formatDate(p.last_synced_at)}
+                {providers.map((p) => {
+                  const nextOffset = Number(p.config?.nextOffset || 0) || 0;
+                  const batchLimit = syncLimitByProvider[p.provider] || 24;
+                  return (
+                    <div key={p.provider} className="rounded-lg border border-[#232833] bg-[#13161C] p-5">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <h2 className="font-display text-base font-semibold text-[#F5F7FA]">
+                            {p.display_name}
+                          </h2>
+                          <div className="mt-1 text-xs text-[#949BA8]">
+                            {p.game_count ?? 0} games · Last sync: {formatDate(p.last_synced_at)}
+                            {p.provider !== 'developer_submission' && (
+                              <> · Next batch starts at #{nextOffset}</>
+                            )}
+                          </div>
                         </div>
+                        <span className="text-xs font-medium text-[#D0D5DF]">
+                          {p.is_enabled ? 'Enabled' : 'Paused'}
+                        </span>
                       </div>
-                      <span className="text-xs font-medium text-[#D0D5DF]">
-                        {p.is_enabled ? 'Enabled' : 'Paused'}
-                      </span>
-                    </div>
-                    {p.last_error && (
-                      <p className="mt-3 text-xs text-red-300">{p.last_error}</p>
-                    )}
-                    <div className="mt-4 flex flex-wrap gap-2">
+                      {p.last_error && (
+                        <p className="mt-3 text-xs text-red-300">{p.last_error}</p>
+                      )}
                       {p.provider !== 'developer_submission' && (
-                        <>
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Batch size for ${p.display_name}`}
+                            value={batchLimit}
+                            onChange={(e) =>
+                              setSyncLimitByProvider((prev) => ({
+                                ...prev,
+                                [p.provider]: Number(e.target.value),
+                              }))
+                            }
+                            className="rounded-md border border-[#232833] bg-[#0B0D10] px-2.5 py-1.5 text-xs text-[#D0D5DF] focus:border-[#FF5E1A] focus:outline-none"
+                          >
+                            <option value={12}>12 / batch</option>
+                            <option value={24}>24 / batch</option>
+                            <option value={48}>48 / batch</option>
+                          </select>
                           <button
                             type="button"
                             onClick={() => void handleSyncProvider(p.provider, false)}
                             disabled={Boolean(busyMessage)}
                             className="rounded-md bg-[#FF5E1A] px-3 py-1.5 text-xs font-semibold text-[#0B0D10] hover:bg-[#FF7338] disabled:opacity-50"
                           >
-                            Run Live Sync
+                            Sync Next Batch
                           </button>
                           <button
                             type="button"
@@ -732,13 +772,23 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
                             disabled={Boolean(busyMessage)}
                             className="rounded-md border border-[#232833] px-3 py-1.5 text-xs font-medium text-[#D0D5DF] hover:bg-[#1A1E26] disabled:opacity-50"
                           >
-                            Test Simulated Sync
+                            Test Simulated
                           </button>
-                        </>
+                          {nextOffset > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void handleResetProviderOffset(p.provider)}
+                              disabled={Boolean(busyMessage)}
+                              className="rounded-md border border-[#232833] px-3 py-1.5 text-xs font-medium text-[#949BA8] hover:bg-[#1A1E26] hover:text-[#F5F7FA] disabled:opacity-50"
+                            >
+                              Reset to #0
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="overflow-x-auto rounded-lg border border-[#232833] bg-[#13161C]">

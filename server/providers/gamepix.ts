@@ -146,54 +146,75 @@ export class GamePixProvider implements GameProvider {
     }
 
     const sid = safeSid(appConfig.gamePixSid);
-    const limit = Math.min(50, Math.max(1, options.limit || 15));
+    const limit = Math.min(50, Math.max(1, options.limit || 24));
     const offset = Math.max(0, options.offset || 0);
     const pagination = pickPagination(limit);
-    const page = Math.floor(offset / pagination) + 1;
-    const sliceStart = offset % pagination;
-
-    const feedUrlObj = new URL(baseCheck.normalized);
-    feedUrlObj.searchParams.set('sid', sid);
-    feedUrlObj.searchParams.set('pagination', String(pagination));
-    feedUrlObj.searchParams.set('page', String(page));
-    feedUrlObj.searchParams.set('order', 'quality');
+    let page = Math.floor(offset / pagination) + 1;
+    let sliceStart = offset % pagination;
 
     const errors: ProviderFetchResult['errors'] = [];
-    const games: NormalizedGameInput[] = [];
+    const collected: GamePixFeedItem[] = [];
+    let totalAvailable = 0;
 
-    let payload: GamePixFeedResponse;
-    try {
-      const res = await fetch(feedUrlObj.toString(), {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'VEXPLAY-CatalogSync/1.0',
-        },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) {
-        return {
-          games: [],
-          totalAvailable: 0,
-          completeSnapshot: false,
-          errors: [{ reason: `GamePix feed returned HTTP ${res.status}.` }],
-          mode: 'live',
-        };
+    for (let attempt = 0; attempt < 3 && collected.length < limit; attempt++) {
+      const feedUrlObj = new URL(baseCheck.normalized);
+      feedUrlObj.searchParams.set('sid', sid);
+      feedUrlObj.searchParams.set('pagination', String(pagination));
+      feedUrlObj.searchParams.set('page', String(page));
+      feedUrlObj.searchParams.set('order', 'quality');
+
+      let payload: GamePixFeedResponse;
+      try {
+        const res = await fetch(feedUrlObj.toString(), {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'VEXPLAY-CatalogSync/1.0',
+          },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!res.ok) {
+          if (collected.length === 0) {
+            return {
+              games: [],
+              totalAvailable: 0,
+              completeSnapshot: false,
+              errors: [{ reason: `GamePix feed returned HTTP ${res.status}.` }],
+              mode: 'live',
+            };
+          }
+          break;
+        }
+        payload = (await res.json()) as GamePixFeedResponse;
+      } catch (err) {
+        if (collected.length === 0) {
+          const msg = err instanceof Error ? err.message : 'Network error reaching GamePix feed.';
+          return {
+            games: [],
+            totalAvailable: 0,
+            completeSnapshot: false,
+            errors: [{ reason: `GamePix feed fetch failed: ${msg}` }],
+            mode: 'live',
+          };
+        }
+        break;
       }
-      payload = (await res.json()) as GamePixFeedResponse;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Network error reaching GamePix feed.';
-      return {
-        games: [],
-        totalAvailable: 0,
-        completeSnapshot: false,
-        errors: [{ reason: `GamePix feed fetch failed: ${msg}` }],
-        mode: 'live',
-      };
+
+      const pageItems = Array.isArray(payload.items) ? payload.items : [];
+      if (totalAvailable === 0) {
+        totalAvailable = parseTotalFromLastPage(payload.last_page_url, pagination, pageItems.length);
+      }
+      if (pageItems.length === 0) break;
+
+      const remaining = limit - collected.length;
+      collected.push(...pageItems.slice(sliceStart, sliceStart + remaining));
+      sliceStart = 0;
+      page += 1;
+
+      if (!payload.next_url || pageItems.length < pagination) break;
     }
 
-    const allItems = Array.isArray(payload.items) ? payload.items : [];
-    const totalAvailable = parseTotalFromLastPage(payload.last_page_url, pagination, allItems.length);
-    const slice = allItems.slice(sliceStart, sliceStart + limit);
+    const games: NormalizedGameInput[] = [];
+    const slice = collected;
 
     for (const item of slice) {
       const rawId = item.id !== undefined ? String(item.id).trim() : '';

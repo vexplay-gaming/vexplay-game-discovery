@@ -4871,50 +4871,68 @@ var GamePixProvider = class {
       };
     }
     const sid = safeSid(appConfig.gamePixSid);
-    const limit = Math.min(50, Math.max(1, options.limit || 15));
+    const limit = Math.min(50, Math.max(1, options.limit || 24));
     const offset = Math.max(0, options.offset || 0);
     const pagination = pickPagination(limit);
-    const page = Math.floor(offset / pagination) + 1;
-    const sliceStart = offset % pagination;
-    const feedUrlObj = new URL(baseCheck.normalized);
-    feedUrlObj.searchParams.set("sid", sid);
-    feedUrlObj.searchParams.set("pagination", String(pagination));
-    feedUrlObj.searchParams.set("page", String(page));
-    feedUrlObj.searchParams.set("order", "quality");
+    let page = Math.floor(offset / pagination) + 1;
+    let sliceStart = offset % pagination;
     const errors = [];
-    const games = [];
-    let payload;
-    try {
-      const res = await fetch(feedUrlObj.toString(), {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "VEXPLAY-CatalogSync/1.0"
-        },
-        signal: AbortSignal.timeout(15e3)
-      });
-      if (!res.ok) {
-        return {
-          games: [],
-          totalAvailable: 0,
-          completeSnapshot: false,
-          errors: [{ reason: `GamePix feed returned HTTP ${res.status}.` }],
-          mode: "live"
-        };
+    const collected = [];
+    let totalAvailable = 0;
+    for (let attempt = 0; attempt < 3 && collected.length < limit; attempt++) {
+      const feedUrlObj = new URL(baseCheck.normalized);
+      feedUrlObj.searchParams.set("sid", sid);
+      feedUrlObj.searchParams.set("pagination", String(pagination));
+      feedUrlObj.searchParams.set("page", String(page));
+      feedUrlObj.searchParams.set("order", "quality");
+      let payload;
+      try {
+        const res = await fetch(feedUrlObj.toString(), {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "VEXPLAY-CatalogSync/1.0"
+          },
+          signal: AbortSignal.timeout(15e3)
+        });
+        if (!res.ok) {
+          if (collected.length === 0) {
+            return {
+              games: [],
+              totalAvailable: 0,
+              completeSnapshot: false,
+              errors: [{ reason: `GamePix feed returned HTTP ${res.status}.` }],
+              mode: "live"
+            };
+          }
+          break;
+        }
+        payload = await res.json();
+      } catch (err) {
+        if (collected.length === 0) {
+          const msg = err instanceof Error ? err.message : "Network error reaching GamePix feed.";
+          return {
+            games: [],
+            totalAvailable: 0,
+            completeSnapshot: false,
+            errors: [{ reason: `GamePix feed fetch failed: ${msg}` }],
+            mode: "live"
+          };
+        }
+        break;
       }
-      payload = await res.json();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Network error reaching GamePix feed.";
-      return {
-        games: [],
-        totalAvailable: 0,
-        completeSnapshot: false,
-        errors: [{ reason: `GamePix feed fetch failed: ${msg}` }],
-        mode: "live"
-      };
+      const pageItems = Array.isArray(payload.items) ? payload.items : [];
+      if (totalAvailable === 0) {
+        totalAvailable = parseTotalFromLastPage(payload.last_page_url, pagination, pageItems.length);
+      }
+      if (pageItems.length === 0) break;
+      const remaining = limit - collected.length;
+      collected.push(...pageItems.slice(sliceStart, sliceStart + remaining));
+      sliceStart = 0;
+      page += 1;
+      if (!payload.next_url || pageItems.length < pagination) break;
     }
-    const allItems = Array.isArray(payload.items) ? payload.items : [];
-    const totalAvailable = parseTotalFromLastPage(payload.last_page_url, pagination, allItems.length);
-    const slice = allItems.slice(sliceStart, sliceStart + limit);
+    const games = [];
+    const slice = collected;
     for (const item of slice) {
       const rawId = item.id !== void 0 ? String(item.id).trim() : "";
       const rawNamespace = typeof item.namespace === "string" ? item.namespace.trim() : "";
@@ -5010,9 +5028,12 @@ async function runProviderImport(providerId, options = {}) {
   let gamesDeactivated = 0;
   const seenProviderIds = /* @__PURE__ */ new Set();
   try {
+    const savedOffsetRaw = Number(providerConfig?.config?.nextOffset);
+    const savedOffset = Number.isFinite(savedOffsetRaw) && savedOffsetRaw >= 0 ? Math.floor(savedOffsetRaw) : 0;
+    const effectiveOffset = options.offset !== void 0 ? Math.max(0, options.offset) : savedOffset;
     const [categories, fetchResult] = await Promise.all([
       store.listCategories(false),
-      provider.fetchGames(options)
+      provider.fetchGames({ ...options, offset: effectiveOffset })
     ]);
     const catBySlug = new Map(categories.map((c) => [c.slug, c.id]));
     const fallbackCatId = catBySlug.get("arcade") || categories[0]?.id || null;
@@ -5104,10 +5125,13 @@ async function runProviderImport(providerId, options = {}) {
       errors: errors.slice(0, 50),
       completed_at: completedAt
     });
+    const nextOffset = !options.simulated && mode === "manual" && fetchResult.games.length > 0 ? fetchResult.totalAvailable > 0 && effectiveOffset + fetchResult.games.length >= fetchResult.totalAvailable ? 0 : effectiveOffset + fetchResult.games.length : savedOffset;
+    const updatedConfig = !options.simulated && mode === "manual" && fetchResult.games.length > 0 ? { ...providerConfig?.config || {}, nextOffset } : providerConfig?.config;
     await store.updateProvider(providerId, {
       last_synced_at: completedAt,
       last_status: status,
-      last_error: status === "failed" ? errors[0]?.reason || "Import failed" : null
+      last_error: status === "failed" ? errors[0]?.reason || "Import failed" : null,
+      ...updatedConfig ? { config: updatedConfig } : {}
     });
     await store.addAuditLog({
       actor: options.actor || "system",
@@ -5155,7 +5179,8 @@ router6.get("/", async (_req, res) => {
 var toggleSchema = z5.object({
   is_enabled: z5.boolean().optional(),
   auto_approve: z5.boolean().optional(),
-  sync_interval_minutes: z5.number().int().min(0).max(10080).optional()
+  sync_interval_minutes: z5.number().int().min(0).max(10080).optional(),
+  reset_offset: z5.boolean().optional()
 });
 router6.patch("/:provider", async (req, res) => {
   const parsed = toggleSchema.safeParse(req.body);
@@ -5164,7 +5189,17 @@ router6.patch("/:provider", async (req, res) => {
     return;
   }
   const store = getStore();
-  const updated = await store.updateProvider(req.params.provider, parsed.data);
+  const { reset_offset, ...restPatch } = parsed.data;
+  const patch = { ...restPatch };
+  if (reset_offset) {
+    const existing = await store.getProvider(req.params.provider);
+    if (!existing) {
+      res.status(404).json({ error: "Provider not found." });
+      return;
+    }
+    patch.config = { ...existing.config || {}, nextOffset: 0 };
+  }
+  const updated = await store.updateProvider(req.params.provider, patch);
   if (!updated) {
     res.status(404).json({ error: "Provider not found." });
     return;
@@ -5180,8 +5215,8 @@ router6.patch("/:provider", async (req, res) => {
 });
 var syncSchema = z5.object({
   simulated: z5.boolean().optional().default(false),
-  limit: z5.number().int().min(1).max(50).optional().default(12),
-  offset: z5.number().int().min(0).max(5e3).optional().default(0)
+  limit: z5.number().int().min(1).max(50).optional().default(24),
+  offset: z5.number().int().min(0).max(25e3).optional()
 });
 router6.post("/:provider/sync", async (req, res) => {
   const parsed = syncSchema.safeParse(req.body || {});

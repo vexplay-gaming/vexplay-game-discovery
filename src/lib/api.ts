@@ -195,7 +195,7 @@ export const api = {
     request<{ providers: ProviderConfig[]; importLogs: ImportLog[] }>('/api/admin/providers', {}, true),
   updateProvider: (
     provider: string,
-    patch: { is_enabled?: boolean; auto_approve?: boolean; sync_interval_minutes?: number }
+    patch: { is_enabled?: boolean; auto_approve?: boolean; sync_interval_minutes?: number; reset_offset?: boolean }
   ) =>
     request<{ provider: ProviderConfig }>(`/api/admin/providers/${encodeURIComponent(provider)}`, {
       method: 'PATCH',

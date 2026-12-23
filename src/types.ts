@@ -227,6 +227,7 @@ export interface ProviderConfig {
   last_synced_at: string | null;
   last_status: string;
   last_error: string | null;
+  config?: Record<string, unknown>;
   game_count?: number;
   credentials_configured?: boolean;
   endpoint_summary?: string;

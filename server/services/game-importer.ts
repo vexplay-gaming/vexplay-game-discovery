@@ -81,9 +81,13 @@ export async function runProviderImport(
   const seenProviderIds = new Set<string>();
 
   try {
+    const savedOffsetRaw = Number(providerConfig?.config?.nextOffset);
+    const savedOffset = Number.isFinite(savedOffsetRaw) && savedOffsetRaw >= 0 ? Math.floor(savedOffsetRaw) : 0;
+    const effectiveOffset = options.offset !== undefined ? Math.max(0, options.offset) : savedOffset;
+
     const [categories, fetchResult] = await Promise.all([
       store.listCategories(false),
-      provider.fetchGames(options),
+      provider.fetchGames({ ...options, offset: effectiveOffset }),
     ]);
     const catBySlug = new Map(categories.map((c) => [c.slug, c.id]));
     const fallbackCatId = catBySlug.get('arcade') || categories[0]?.id || null;
@@ -190,10 +194,23 @@ export async function runProviderImport(
       completed_at: completedAt,
     });
 
+    const nextOffset =
+      !options.simulated && mode === 'manual' && fetchResult.games.length > 0
+        ? fetchResult.totalAvailable > 0 && effectiveOffset + fetchResult.games.length >= fetchResult.totalAvailable
+          ? 0
+          : effectiveOffset + fetchResult.games.length
+        : savedOffset;
+
+    const updatedConfig =
+      !options.simulated && mode === 'manual' && fetchResult.games.length > 0
+        ? { ...(providerConfig?.config || {}), nextOffset }
+        : providerConfig?.config;
+
     await store.updateProvider(providerId, {
       last_synced_at: completedAt,
       last_status: status,
       last_error: status === 'failed' ? errors[0]?.reason || 'Import failed' : null,
+      ...(updatedConfig ? { config: updatedConfig } : {}),
     });
 
     await store.addAuditLog({

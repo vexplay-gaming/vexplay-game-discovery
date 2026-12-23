@@ -28,6 +28,7 @@ const toggleSchema = z.object({
   is_enabled: z.boolean().optional(),
   auto_approve: z.boolean().optional(),
   sync_interval_minutes: z.number().int().min(0).max(10080).optional(),
+  reset_offset: z.boolean().optional(),
 });
 
 router.patch('/:provider', async (req: AuthedRequest, res) => {
@@ -37,7 +38,17 @@ router.patch('/:provider', async (req: AuthedRequest, res) => {
     return;
   }
   const store = getStore();
-  const updated = await store.updateProvider(req.params.provider, parsed.data);
+  const { reset_offset, ...restPatch } = parsed.data;
+  const patch: Record<string, unknown> = { ...restPatch };
+  if (reset_offset) {
+    const existing = await store.getProvider(req.params.provider);
+    if (!existing) {
+      res.status(404).json({ error: 'Provider not found.' });
+      return;
+    }
+    patch.config = { ...(existing.config || {}), nextOffset: 0 };
+  }
+  const updated = await store.updateProvider(req.params.provider, patch);
   if (!updated) {
     res.status(404).json({ error: 'Provider not found.' });
     return;
@@ -54,8 +65,8 @@ router.patch('/:provider', async (req: AuthedRequest, res) => {
 
 const syncSchema = z.object({
   simulated: z.boolean().optional().default(false),
-  limit: z.number().int().min(1).max(50).optional().default(12),
-  offset: z.number().int().min(0).max(5000).optional().default(0),
+  limit: z.number().int().min(1).max(50).optional().default(24),
+  offset: z.number().int().min(0).max(25000).optional(),
 });
 
 router.post('/:provider/sync', async (req: AuthedRequest, res) => {
