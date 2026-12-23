@@ -252,7 +252,7 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
   };
 
   const handleSyncProvider = async (provider: string, simulated: boolean) => {
-    const limit = syncLimitByProvider[provider] || 24;
+    const limit = syncLimitByProvider[provider] || 45;
     setBusyMessage(`Synchronizing ${provider} (next ${limit} games)...`);
     setDashError(null);
     try {
@@ -719,7 +719,7 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {providers.map((p) => {
                   const nextOffset = Number(p.config?.nextOffset || 0) || 0;
-                  const batchLimit = syncLimitByProvider[p.provider] || 24;
+                  const batchLimit = syncLimitByProvider[p.provider] || 45;
                   return (
                     <div key={p.provider} className="rounded-lg border border-[#232833] bg-[#13161C] p-5">
                       <div className="flex items-start justify-between gap-4">
@@ -754,9 +754,10 @@ export function AdminPage({ initialTab = 'overview', onNavigate }: AdminPageProp
                             }
                             className="rounded-md border border-[#232833] bg-[#0B0D10] px-2.5 py-1.5 text-xs text-[#D0D5DF] focus:border-[#FF5E1A] focus:outline-none"
                           >
-                            <option value={12}>12 / batch</option>
+                            <option value={15}>15 / batch</option>
                             <option value={24}>24 / batch</option>
-                            <option value={48}>48 / batch</option>
+                            <option value={45}>45 / batch</option>
+                            <option value={96}>96 / batch</option>
                           </select>
                           <button
                             type="button"

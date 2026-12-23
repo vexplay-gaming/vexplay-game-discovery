@@ -146,7 +146,7 @@ export class GamePixProvider implements GameProvider {
     }
 
     const sid = safeSid(appConfig.gamePixSid);
-    const limit = Math.min(50, Math.max(1, options.limit || 24));
+    const limit = Math.min(96, Math.max(1, options.limit || 45));
     const offset = Math.max(0, options.offset || 0);
     const pagination = pickPagination(limit);
     let page = Math.floor(offset / pagination) + 1;

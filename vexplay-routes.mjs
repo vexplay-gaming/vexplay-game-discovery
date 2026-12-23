@@ -4669,7 +4669,7 @@ var GameArterProvider = class {
         mode: "live"
       };
     }
-    const limit = Math.min(50, Math.max(1, options.limit || 12));
+    const limit = Math.min(96, Math.max(1, options.limit || 45));
     const offset = Math.max(0, options.offset || 0);
     const listUrl = `${baseCheck.normalized.replace(/\/+$/, "")}/games?limit=${limit}&offset=${offset}`;
     const errors = [];
@@ -4871,7 +4871,7 @@ var GamePixProvider = class {
       };
     }
     const sid = safeSid(appConfig.gamePixSid);
-    const limit = Math.min(50, Math.max(1, options.limit || 24));
+    const limit = Math.min(96, Math.max(1, options.limit || 45));
     const offset = Math.max(0, options.offset || 0);
     const pagination = pickPagination(limit);
     let page = Math.floor(offset / pagination) + 1;
@@ -5215,7 +5215,7 @@ router6.patch("/:provider", async (req, res) => {
 });
 var syncSchema = z5.object({
   simulated: z5.boolean().optional().default(false),
-  limit: z5.number().int().min(1).max(50).optional().default(24),
+  limit: z5.number().int().min(1).max(96).optional().default(45),
   offset: z5.number().int().min(0).max(25e3).optional()
 });
 router6.post("/:provider/sync", async (req, res) => {

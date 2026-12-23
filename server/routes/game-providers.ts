@@ -65,7 +65,7 @@ router.patch('/:provider', async (req: AuthedRequest, res) => {
 
 const syncSchema = z.object({
   simulated: z.boolean().optional().default(false),
-  limit: z.number().int().min(1).max(50).optional().default(24),
+  limit: z.number().int().min(1).max(96).optional().default(45),
   offset: z.number().int().min(0).max(25000).optional(),
 });
 

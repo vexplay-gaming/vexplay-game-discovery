@@ -125,7 +125,7 @@ export class GameArterProvider implements GameProvider {
       };
     }
 
-    const limit = Math.min(50, Math.max(1, options.limit || 12));
+    const limit = Math.min(96, Math.max(1, options.limit || 45));
     const offset = Math.max(0, options.offset || 0);
     const listUrl = `${baseCheck.normalized.replace(/\/+$/, '')}/games?limit=${limit}&offset=${offset}`;
     const errors: ProviderFetchResult['errors'] = [];
