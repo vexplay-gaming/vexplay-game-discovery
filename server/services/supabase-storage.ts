@@ -124,15 +124,21 @@ export function verifyPreviewToken(gameId: string, versionId: string, token: str
 }
 
 let cachedClient: SupabaseClient | null = null;
+let cachedClientKey = '';
 
 function getSupabaseAdminClient(): SupabaseClient {
   if (!isSupabaseStorageConfigured()) {
     throw new StorageNotConfiguredError();
   }
-  if (!cachedClient) {
+  const key = `${appConfig.supabaseUrl}::${crypto
+    .createHash('sha256')
+    .update(appConfig.supabaseServiceRoleKey)
+    .digest('hex')}`;
+  if (!cachedClient || cachedClientKey !== key) {
     cachedClient = createClient(appConfig.supabaseUrl, appConfig.supabaseServiceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    cachedClientKey = key;
   }
   return cachedClient;
 }
@@ -304,6 +310,20 @@ export async function deleteStoragePrefix(prefix: string): Promise<number> {
   return removed;
 }
 
+export interface RemoteBackendCheck {
+  checkedUrl: string;
+  reachable: boolean;
+  healthOk: boolean;
+  serviceName: string | null;
+  statusLabel: string | null;
+  browserConnected: boolean | null;
+  apiHealthStatus: number | null;
+  storageOverviewStatus: number | null;
+  storageRoutesDeployed: boolean;
+  supabaseStorageConfigured: boolean | null;
+  message: string;
+}
+
 export interface StorageDiagnosticsResult {
   checkedAt: string;
   supabaseConfigured: boolean;
@@ -317,6 +337,7 @@ export interface StorageDiagnosticsResult {
   downloadTestPassed: boolean;
   downloadTestMessage: string;
   gameHostNote: string;
+  remoteBackend: RemoteBackendCheck;
   limits: {
     maxZipBytes: number;
     maxExtractedBytes: number;
@@ -329,6 +350,174 @@ export interface StorageDiagnosticsResult {
     error_message: string;
     created_at: string;
   }>;
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '0.0.0.0' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^10\./.test(lower) || /^192\.168\./.test(lower) || /^169\.254\./.test(lower)) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+async function safeProbeJson(
+  url: string,
+  timeoutMs = 5000
+): Promise<{ status: number; json: Record<string, unknown> | null }> {
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text().catch(() => '');
+  let json: Record<string, unknown> | null = null;
+  if (text) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object') {
+        json = parsed as Record<string, unknown>;
+      }
+    } catch {
+      json = null;
+    }
+  }
+  return { status: res.status, json };
+}
+
+/**
+ * Probes the configured external noconfig backend (default: https://vexplay.noconfig.online)
+ * using read-only GET requests with no credentials forwarded.
+ */
+export async function checkRemoteNoconfigBackend(): Promise<RemoteBackendCheck> {
+  const rawUrl = appConfig.noconfigBackendUrl;
+  let origin = '';
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || isBlockedHostname(parsed.hostname)) {
+      return {
+        checkedUrl: rawUrl,
+        reachable: false,
+        healthOk: false,
+        serviceName: null,
+        statusLabel: null,
+        browserConnected: null,
+        apiHealthStatus: null,
+        storageOverviewStatus: null,
+        storageRoutesDeployed: false,
+        supabaseStorageConfigured: null,
+        message: 'Configured noconfig backend URL must be a public https:// origin.',
+      };
+    }
+    origin = parsed.origin;
+  } catch {
+    return {
+      checkedUrl: rawUrl,
+      reachable: false,
+      healthOk: false,
+      serviceName: null,
+      statusLabel: null,
+      browserConnected: null,
+      apiHealthStatus: null,
+      storageOverviewStatus: null,
+      storageRoutesDeployed: false,
+      supabaseStorageConfigured: null,
+      message: 'Configured noconfig backend URL is invalid.',
+    };
+  }
+
+  let reachable = false;
+  let healthOk = false;
+  let serviceName: string | null = null;
+  let statusLabel: string | null = null;
+  let browserConnected: boolean | null = null;
+  let apiHealthStatus: number | null = null;
+  let storageOverviewStatus: number | null = null;
+  let supabaseStorageConfigured: boolean | null = null;
+
+  try {
+    const [healthRes, apiHealthRes, storageRes] = await Promise.all([
+      safeProbeJson(`${origin}/health`),
+      safeProbeJson(`${origin}/api/health`),
+      safeProbeJson(`${origin}/api/admin/storage/overview`),
+    ]);
+
+    reachable = true;
+    healthOk = healthRes.status >= 200 && healthRes.status < 300;
+    if (healthRes.json) {
+      serviceName = typeof healthRes.json.service === 'string' ? healthRes.json.service : null;
+      statusLabel = typeof healthRes.json.status === 'string' ? healthRes.json.status : null;
+      browserConnected =
+        typeof healthRes.json.browserConnected === 'boolean'
+          ? healthRes.json.browserConnected
+          : null;
+    }
+
+    apiHealthStatus = apiHealthRes.status;
+    storageOverviewStatus = storageRes.status;
+    if (apiHealthRes.status === 200 && apiHealthRes.json) {
+      if (typeof apiHealthRes.json.supabaseStorageConfigured === 'boolean') {
+        supabaseStorageConfigured = apiHealthRes.json.supabaseStorageConfigured;
+      }
+    }
+  } catch (err) {
+    return {
+      checkedUrl: origin,
+      reachable: false,
+      healthOk: false,
+      serviceName: null,
+      statusLabel: null,
+      browserConnected: null,
+      apiHealthStatus: null,
+      storageOverviewStatus: null,
+      storageRoutesDeployed: false,
+      supabaseStorageConfigured: null,
+      message: `Could not reach ${origin}: ${err instanceof Error ? err.message : 'network error'}.`,
+    };
+  }
+
+  const storageRoutesDeployed =
+    storageOverviewStatus !== null && storageOverviewStatus !== 404;
+
+  let message = '';
+  if (!storageRoutesDeployed) {
+    message = healthOk
+      ? `${origin} is online (${serviceName || 'backend'}: ${statusLabel || 'healthy'}), but /api/health (${apiHealthStatus}) and /api/admin/storage/overview (${storageOverviewStatus}) returned 404. This repo's catalog and Supabase Storage routes are not deployed on noconfig yet — so credentials added on noconfig cannot be checked until those routes are deployed there.`
+      : `${origin} responded, but the VEXPLAY storage API routes returned ${storageOverviewStatus}.`;
+  } else if (supabaseStorageConfigured === true) {
+    message = `${origin} is online with Supabase Storage routes deployed and reporting credentials configured.`;
+  } else if (supabaseStorageConfigured === false) {
+    message = `${origin} is online with storage routes deployed, but reports Supabase Storage credentials are still missing on that server (check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in noconfig and restart it).`;
+  } else {
+    message = `${origin} is online and storage routes appear deployed (/api/admin/storage/overview returned HTTP ${storageOverviewStatus}).`;
+  }
+
+  return {
+    checkedUrl: origin,
+    reachable,
+    healthOk,
+    serviceName,
+    statusLabel,
+    browserConnected,
+    apiHealthStatus,
+    storageOverviewStatus,
+    storageRoutesDeployed,
+    supabaseStorageConfigured,
+    message,
+  };
 }
 
 export async function runStorageDiagnostics(
@@ -351,6 +540,9 @@ export async function runStorageDiagnostics(
   const gameHostNote =
     'Supabase Storage serves HTML files from *.supabase.co with sandbox/CSP restrictions for security. VEXPLAY therefore stores extracted assets immutably in Supabase Storage and serves approved games through the isolated /game-host relay (or your separate games.vexplay.org origin pointing to the same relay) with exact MIME types, relative paths, and no allow-same-origin iframe permission.';
 
+  // Always check the live noconfig backend so admins see real remote status
+  const remoteBackend = await checkRemoteNoconfigBackend();
+
   if (!isSupabaseStorageConfigured()) {
     const missing = [
       !appConfig.supabaseUrl ? 'SUPABASE_URL' : null,
@@ -365,14 +557,15 @@ export async function runStorageDiagnostics(
       supabaseConfigured: false,
       bucketName: bucket,
       databaseConnected: false,
-      databaseMessage: `Missing server environment variables: ${missing}.`,
+      databaseMessage: `Missing on this server: ${missing}. (Separate from ${remoteBackend.checkedUrl} — see Live noconfig Backend check below.)`,
       bucketAvailable: false,
-      bucketMessage: 'Cannot check bucket until Supabase credentials are configured.',
+      bucketMessage: 'Cannot check bucket until Supabase credentials are configured on this server.',
       uploadTestPassed: false,
-      uploadTestMessage: 'Skipped — credentials missing.',
+      uploadTestMessage: 'Skipped — credentials missing on this server.',
       downloadTestPassed: false,
-      downloadTestMessage: 'Skipped — credentials missing.',
+      downloadTestMessage: 'Skipped — credentials missing on this server.',
       gameHostNote,
+      remoteBackend,
       limits,
       recentErrors,
     };
@@ -475,6 +668,7 @@ export async function runStorageDiagnostics(
     downloadTestPassed,
     downloadTestMessage,
     gameHostNote,
+    remoteBackend,
     limits,
     recentErrors,
   };

@@ -364,14 +364,16 @@ export function AdminStoragePanel({ categories, onCatalogChanged }: AdminStorage
         <div className="flex items-start gap-3 rounded-lg border border-amber-500/35 bg-amber-950/25 px-4 py-3.5 text-sm text-amber-100">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
           <div className="space-y-1">
-            <div className="font-semibold">Supabase Storage setup required</div>
+            <div className="font-semibold">Supabase Storage not configured on this server</div>
             <p className="text-xs leading-relaxed text-amber-100/85">
-              Set <span className="font-mono">SUPABASE_URL</span>,{' '}
-              <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span>, and{' '}
-              <span className="font-mono">SUPABASE_GAMES_BUCKET=games</span> in your server
-              environment, then run{' '}
-              <span className="font-mono">supabase/migrations/20261222_supabase_storage_games.sql</span>.
-              Uploads are blocked until real Supabase credentials are connected.
+              This check ran against the current server environment (not{' '}
+              <span className="font-mono">{overview.noconfigBackendUrl || 'https://vexplay.noconfig.online'}</span>).
+              If you added <span className="font-mono">SUPABASE_URL</span> and{' '}
+              <span className="font-mono">SUPABASE_SERVICE_ROLE_KEY</span> in noconfig, click{' '}
+              <strong>Diagnostics</strong> above to probe your live noconfig backend. Uploads stay
+              blocked here until credentials are present on the server handling uploads and{' '}
+              <span className="font-mono">supabase/migrations/20261222_supabase_storage_games.sql</span>{' '}
+              has been run.
             </p>
           </div>
         </div>
@@ -438,6 +440,38 @@ export function AdminStoragePanel({ categories, onCatalogChanged }: AdminStorage
               </div>
             ))}
           </div>
+
+          {diagnostics.remoteBackend && (
+            <div className="rounded-md border border-[#232833] bg-[#0F1218] p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[#F5F7FA]">
+                  {diagnostics.remoteBackend.reachable &&
+                  diagnostics.remoteBackend.storageRoutesDeployed &&
+                  diagnostics.remoteBackend.supabaseStorageConfigured === true ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  Live noconfig Backend ({diagnostics.remoteBackend.checkedUrl})
+                </div>
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#949BA8]">
+                  <span>
+                    /health: {diagnostics.remoteBackend.healthOk ? 'OK' : 'offline'}
+                  </span>
+                  <span>
+                    /api/health: {diagnostics.remoteBackend.apiHealthStatus ?? '—'}
+                  </span>
+                  <span>
+                    /api/admin/storage/overview:{' '}
+                    {diagnostics.remoteBackend.storageOverviewStatus ?? '—'}
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-[#949BA8]">
+                {diagnostics.remoteBackend.message}
+              </p>
+            </div>
+          )}
 
           <p className="text-xs leading-relaxed text-[#949BA8]">{diagnostics.gameHostNote}</p>
 

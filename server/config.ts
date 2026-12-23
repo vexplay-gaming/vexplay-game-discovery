@@ -52,9 +52,25 @@ export const appConfig = {
   corsAllowedOrigins: parseOriginList(process.env.CORS_ALLOWED_ORIGINS, defaultCorsOrigins),
 
   // Supabase (server-side only — never send service role key to browser)
-  supabaseUrl: (process.env.SUPABASE_URL || '').trim(),
-  supabaseServiceRoleKey: (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim(),
-  supabaseAnonKey: (process.env.SUPABASE_ANON_KEY || '').trim(),
+  // Using getters so runtime-injected environment variables are always read fresh
+  get supabaseUrl(): string {
+    return (process.env.SUPABASE_URL || '').trim();
+  },
+  get supabaseServiceRoleKey(): string {
+    return (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  },
+  get supabaseAnonKey(): string {
+    return (process.env.SUPABASE_ANON_KEY || '').trim();
+  },
+
+  // External noconfig backend URL checked by storage diagnostics
+  noconfigBackendUrl: (
+    process.env.NOCONFIG_BACKEND_URL ||
+    process.env.API_BASE_URL ||
+    'https://vexplay.noconfig.online'
+  )
+    .trim()
+    .replace(/\/+$/, ''),
 
   // Admin auth
   adminPasscode: (process.env.ADMIN_PASSCODE || '').trim(),
@@ -81,7 +97,9 @@ export const appConfig = {
   ]),
 
   // Supabase Storage bucket for remote HTML5 games (server-side ONLY — never expose service role key)
-  supabaseGamesBucket: (process.env.SUPABASE_GAMES_BUCKET || 'games').trim(),
+  get supabaseGamesBucket(): string {
+    return (process.env.SUPABASE_GAMES_BUCKET || 'games').trim();
+  },
   // Optional separate game host origin (e.g. https://games.vexplay.org) if configured as a relay
   gamesHostOrigin: (process.env.GAMES_HOST_ORIGIN || '').trim().replace(/\/+$/, ''),
 

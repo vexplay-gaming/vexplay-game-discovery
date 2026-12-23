@@ -119,6 +119,7 @@ router.get('/overview', async (_req, res) => {
     ]);
     res.json({
       ...overview,
+      noconfigBackendUrl: appConfig.noconfigBackendUrl,
       hostedGames: hostedRes.items,
       recentJobs,
     });

@@ -113,8 +113,23 @@ export interface StorageOverview {
     maxFiles: number;
     maxConcurrency: number;
   };
+  noconfigBackendUrl?: string;
   hostedGames?: Game[];
   recentJobs?: UploadJob[];
+}
+
+export interface RemoteBackendCheck {
+  checkedUrl: string;
+  reachable: boolean;
+  healthOk: boolean;
+  serviceName: string | null;
+  statusLabel: string | null;
+  browserConnected: boolean | null;
+  apiHealthStatus: number | null;
+  storageOverviewStatus: number | null;
+  storageRoutesDeployed: boolean;
+  supabaseStorageConfigured: boolean | null;
+  message: string;
 }
 
 export interface StorageDiagnostics {
@@ -130,6 +145,7 @@ export interface StorageDiagnostics {
   downloadTestPassed: boolean;
   downloadTestMessage: string;
   gameHostNote: string;
+  remoteBackend?: RemoteBackendCheck;
   limits: {
     maxZipBytes: number;
     maxExtractedBytes: number;
