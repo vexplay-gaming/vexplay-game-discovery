@@ -2300,21 +2300,36 @@ function apiCorsMiddleware(req, res, next) {
 }
 
 // server/middleware/rate-limit.ts
-import { rateLimit } from "express-rate-limit";
 var noopLimiter = (_req, _res, next) => next();
 var publicApiLimiter = noopLimiter;
 var analyticsLimiter = noopLimiter;
 var submissionLimiter = noopLimiter;
 var adminActionLimiter = noopLimiter;
 var uploadLimiter = noopLimiter;
-var authLimiter = rateLimit({
-  windowMs: 15 * 6e4,
-  limit: 100,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  validate: { xForwardedForHeader: false },
-  message: { error: "Too many sign-in attempts. Please wait and try again." }
-});
+var AUTH_WINDOW_MS = 15 * 6e4;
+var AUTH_MAX_ATTEMPTS = 100;
+var authAttempts = /* @__PURE__ */ new Map();
+var authLimiter = (req, res, next) => {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const entry = authAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    authAttempts.set(key, { count: 1, resetAt: now + AUTH_WINDOW_MS });
+    if (authAttempts.size > 5e3) {
+      for (const [k, v] of authAttempts) {
+        if (now > v.resetAt) authAttempts.delete(k);
+      }
+    }
+    next();
+    return;
+  }
+  entry.count += 1;
+  if (entry.count > AUTH_MAX_ATTEMPTS) {
+    res.status(429).json({ error: "Too many sign-in attempts. Please wait and try again." });
+    return;
+  }
+  next();
+};
 
 // server/playable-games.ts
 var GAMES = {
